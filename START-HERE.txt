@@ -1,59 +1,61 @@
-WINDOWS SETTINGS TEAM
-Responsiveness, battery life and stability
+WINDOWS OPTIMIZATION TEAM
 
-Run a review in Codex
-----------------------
-1. Extract the ZIP. Open the Windows-Team folder as a local project in
-   Codex on the Windows PC. Keep the .codex folder with the other files.
-2. Start a new chat in that project and send this request.
+Open the project on your PC
+---------------------------
+1. Extract the ZIP or clone the repository to a private local folder.
+   Keep .codex and both PowerShell scripts together with AGENTS.md.
+   Keep this folder on one PC and outside OneDrive or shared locations.
+2. In Codex press Ctrl + O. Open the folder containing AGENTS.md.
+   Use Windows native, the normal sandbox and Ask for approval. Review
+   the files before trusting the project. Restart Codex for new rules.
+3. Open a local chat in that project. Send this request.
 
-   Run the Windows team. Use all three agents to review this PC.
-   Balance everyday responsiveness, battery life and stability.
-   Recommend at most one reversible test. Leave all settings unchanged.
+   Run the Windows team. Check for previous work, decide the safest
+   next step and save the result. Leave Windows settings unchanged.
 
-3. If you already have a particular issue, add what you were doing when
-   you noticed it and whether the PC was plugged in. If a drive disappears
-   or files are at risk, tell the team first and protect your data.
+For repeat visits use the same folder. Ask "Show my Windows team history
+without scanning." To refresh, say "My symptoms changed. Take a fresh
+baseline." History persists across chats in this folder. A new ZIP folder
+has separate history. Update the existing checkout to keep previous work.
 
-The coordinator uses a read-only Windows check, then asks two specialists
-for advice. Performance checks startup and everyday tasks. Power and display
-checks battery use and screen settings. Reliability reviews their advice,
-including when to stop testing and how to undo a change.
+What to expect
+--------------
+The team may take about ten seconds to collect a new baseline. A repeat
+review checks the current context and safety indicators before reusing
+recent measurements. If the team needs to know your power mode, check
+Settings > System > Power & battery for the current power source.
 
-You need a Codex client with subagent support to run separate agents. In
-clients without custom roles, the coordinator can give the same instructions
-to regular subagents. Nothing runs in the background.
+You will get one decision and a review ID. Keep means no action is needed.
+Measure means the team needs one observation. Pause means investigate a
+safety issue first. Any trial is optional. Only you change the setting.
 
-Continue in your existing chat
-------------------------------
-Use this path if you're working in the cloud or if script execution is
-blocked. Leave the Windows execution policy as it is.
+Record the original value first. Compare the same task on the same power
+source. Restore the original for an unclear gain or a regression. In the
+same project, tell Codex the actual result. For example, replace the
+bracketed fields in the following message.
 
-1. Open Check-Windows.ps1 in Notepad and review the text. Copy the whole
-   block, including the first and last lines.
-2. On the PC, open Windows PowerShell as a standard user. For an idle
-   baseline, wait five minutes after sign-in, paste the block and press
-   Enter. The check takes at least eight seconds.
-3. Review the summary between the braces. Share only that summary, whether
-   the PC was idle or busy, and the Power mode shown in Settings > System >
-   Power & battery for the active power source. You can omit any detail.
-   Do not send raw logs or a screenshot of the full window.
+   Record the outcome for review [ID]. My [metric] went from [before]
+   to [after]. I [kept or reversed] the change. I noticed [side effects].
 
-The check reads local data. It does not change settings, install software,
-create reports or upload anything. When run by Codex the summary is part
-of your Codex session. The PowerPlan field and the Windows Power mode are
-different controls. ReportedDisplayHz may describe an external monitor.
-A zero count means no matching event in the available log for that window.
-Unavailable or Access denied means the check could not establish a value.
+The runner stores structured values and optional measurements in
+.windows-team/reviews.json. It does not store the full message. Keep that
+folder private. Never commit it or share raw logs, keys or personal paths.
 
-After a recommendation
------------------------
-Record your original setting. Compare one change at a time with the same
-workload and power source. Send the result back to the team in this form.
+If the scripts cannot run
+-------------------------
+Stay in a standard user session. Do not change execution policy, unblock
+files, paste a blocked script into a terminal or grant full access.
+If a script is mismatched, restore both scripts from a trusted version.
+If the history is damaged or locked, preserve it and close other active
+reviews before retrying. Do not edit or overwrite it to force a run.
 
-  Task and power source
-  Original setting and measurement
-  Trial setting and measurement
-  Any lag, heat, noise, missing features or errors
+In a cloud session or if local checks are blocked, ask for a manual review.
+Share only the relevant fields from these Windows screens.
 
-Restore the original setting if the benefit is unclear or anything worsens.
+  Settings > System > About                   Windows version and OS build
+  Settings > System > Power & battery         Power mode and AC or battery
+  Task Manager > Performance                  CPU and available memory
+  Start > View reliability history            Relevant event time and code
+
+Avoid testing if files are at risk or the drive has disappeared. Protect
+your data first. Manual reviews cannot update the local journal automatically.

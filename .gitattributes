@@ -1,0 +1,2 @@
+# The review runner verifies the exact bytes of its diagnostic script.
+Check-Windows.ps1 text eol=lf
