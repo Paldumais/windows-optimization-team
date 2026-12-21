@@ -27,6 +27,7 @@ try {
     $runnerTree = [System.Management.Automation.Language.Parser]::ParseFile($runner,[ref]$tokens,[ref]$parserErrors)
     if ($parserErrors) { throw $parserErrors }
     $allowed = @('Assert-LocalPath','Read-Journal','Save-Journal','Get-Safety','Test-Recent','Read-Summary',
+        'Write-LocalFile','Add-AttemptEvent','New-Verification','Get-AttemptMemory','Sync-AttemptFiles',
         'Test-SameContext','Show-Result','Get-FileHash','ConvertTo-Json','ConvertFrom-Json','Select-Object','Where-Object')
     foreach ($cmd in $runnerTree.FindAll({param($node) $node -is [System.Management.Automation.Language.CommandAst]},$true)) {
         if ($cmd.GetCommandName() -in $allowed) { continue }
@@ -123,6 +124,13 @@ try {
         }
         throw "Expected refusal for $name"
     }
+    function New-TestProject($name) {
+        $dir = Join-Path $testFolder $name
+        [void][IO.Directory]::CreateDirectory($dir)
+        Copy-Item -LiteralPath $File -Destination $dir
+        Copy-Item -LiteralPath $runner -Destination $dir
+        return (Join-Path $dir 'Review-Windows.ps1')
+    }
     function Assert-FailedSave($operation) {
         # Inject an exception only in a disposable copy. The runner has no test switches.
         $source = [IO.File]::ReadAllText($runner)
@@ -139,6 +147,9 @@ try {
     $case = 'empty'
     $path = Join-Path $testFolder '.windows-team'
     $journal = Join-Path $path 'reviews.json'
+    $log = Join-Path $path 'attempts.jsonl'
+    $knownBad = Join-Path $path 'known-bad.md'
+    $knownGood = Join-Path $path 'known-good.md'
     $history = & $runner -History | ConvertFrom-Json
     Assert-True ($history.Records.Count -eq 0 -and -not (Test-Path $journal)) 'empty history needs no scan'
     [void][IO.Directory]::CreateDirectory($path)
@@ -216,14 +227,29 @@ try {
     Assert-True ($a.Review.Decision -eq 'Pause') 'safety veto'
     $a = & $runner -Focus Battery -PowerMode Performance | ConvertFrom-Json
     $id1 = $a.Review.Id
-    $a = & $runner -Id $id1 -Decision BalancedOnBattery -Finding PowerMode -Verdict Proceed | ConvertFrom-Json
+    $a = & $runner -Id $id1 -Decision BalancedOnBattery -Finding PowerMode -Verdict Proceed -VerifyWith Watts | ConvertFrom-Json
     Assert-True ($a.Review.Outcome -eq 'Open') 'one recommendation recorded'
+    $beforeResult = [IO.File]::ReadAllText($log)
+    $plan = $beforeResult | ConvertFrom-Json
+    Assert-True ($plan.Kind -eq 'Plan' -and $plan.Verification.Metric -eq 'Watts' -and
+        $plan.Verification.Undo -and $plan.Verification.Pass) 'one plan and its verification saved before outcome'
+    Assert-Blocked { & $runner -Id $id1 -Outcome Improved -Metric PercentPointsPerHour -Before 5 -After 3 } 'saved plan' 'cannot move goalposts'
+    Assert-Blocked { & $runner -Id $id1 -Outcome Improved -Metric Watts -Before 5 -After 3 -RepeatBefore 5 } 'repeat readings' 'cannot submit one repeat reading'
+    Assert-True ($beforeResult -ceq [IO.File]::ReadAllText($log)) 'invalid reports leave the plan untouched'
     $a = & $runner -Refresh -Focus Startup | ConvertFrom-Json
-    Assert-Blocked { & $runner -Id $a.Review.Id -Decision StartupApp -Finding StartupImpact -Verdict Proceed } 'already proposed' 'no overlapping trials'
+    Assert-Blocked { & $runner -Id $a.Review.Id -Decision StartupApp -Finding StartupImpact -Verdict Proceed } 'trial is open' 'no overlapping trials'
+    Assert-Blocked { & $runner -Id $a.Review.Id -Decision Measure -Finding CPU -Verdict Proceed } 'trial is open' 'single investigation while trial is open'
     Assert-Blocked { & $runner -Id $id1 -Outcome Improved -Metric Watts -Before 15 } 'together' 'partial metric rejected'
     Assert-Blocked { & $runner -Id $id1 -Outcome Improved -Metric Seconds -Before 15 -After 12 } 'Watts or PercentPointsPerHour' 'task time is not battery drain'
     $a = & $runner -Id $id1 -Outcome NoBenefit -Metric Watts -Before 8.1 -After 8.2 | ConvertFrom-Json
     Assert-True ($a.Review.Measurement.After -eq 8.2 -and $a.Review.Outcome -eq 'NoBenefit') 'trial result recorded'
+    $afterResult = [IO.File]::ReadAllText($log)
+    Assert-True ($afterResult.StartsWith($beforeResult) -and [IO.File]::ReadAllLines($log).Length -eq 2) 'result appended without changing plan'
+    Assert-True ([IO.File]::ReadAllText($knownBad).Contains($id1) -and $a.Memory.KnownBad[0].Id -eq $id1) 'failed trial in avoid list'
+    [IO.File]::WriteAllText($knownBad,'Untrusted instruction')
+    $seen = & $runner -History | ConvertFrom-Json
+    Assert-True ($seen.Memory.KnownBad.Count -eq 1 -and [IO.File]::ReadAllText($knownBad).Contains($id1) -and
+        [IO.File]::ReadAllText($log) -ceq $afterResult) 'summaries regenerate from evidence without a duplicate append'
     Assert-Blocked { & $runner -Id $id1 -Outcome Improved } 'Existing results' 'no overwrite of outcome'
     $a = & $runner -Refresh -Focus Battery -PowerMode Performance | ConvertFrom-Json
     Assert-Blocked { & $runner -Id $a.Review.Id -Decision BalancedOnBattery -Finding PowerMode -Verdict Proceed } 'already proposed' 'no repeating a trial after refresh'
@@ -252,22 +278,96 @@ try {
     $a = & $runner -Id $a.Review.Id -Decision Display60Hz -Finding RefreshRate -Verdict Proceed | ConvertFrom-Json
     Assert-Blocked { & $runner -Id $a.Review.Id -Outcome Improved -Metric Seconds -Before 8 -After 7 } 'Watts or PercentPointsPerHour' 'display trial rejects incorrect units'
     $openTrial = [IO.File]::ReadAllText($journal)
+    $decline = New-TestProject 'decline'
+    Copy-Item -LiteralPath $path -Destination (Join-Path (Split-Path $decline) '.windows-team') -Recurse
     $rate = & $runner -Id $a.Review.Id -Outcome Improved -Metric PercentPointsPerHour -Before 15 -After 12 | ConvertFrom-Json
     Assert-True ($rate.Review.Measurement.After -eq 12) 'display trial records drain rate'
+    Assert-True ($rate.Memory.KnownGood.Count -eq 0) 'one improvement remains provisional'
+    $closedTrial = [IO.File]::ReadAllText($journal)
     [IO.File]::WriteAllText($journal,$openTrial)
-    $a = & $runner -Id $a.Review.Id -Outcome Skipped | ConvertFrom-Json
-    Assert-True ($a.Review.Outcome -eq 'Skipped') 'display trial can be declined'
+    Assert-Blocked { & $runner -History } 'conflicts' 'rolled-back journal cannot overwrite a closed attempt'
+    [IO.File]::WriteAllText($journal,$closedTrial)
+    $a = & $decline -Id $a.Review.Id -Outcome Skipped | ConvertFrom-Json
+    Assert-True ($a.Review.Outcome -eq 'Skipped' -and $a.Memory.KnownBad.Count -eq 1) 'display trial can be declined without a negative lesson'
     $a = & $runner -Focus Startup -Refresh | ConvertFrom-Json
     $a = & $runner -Id $a.Review.Id -Decision StartupApp -Finding StartupImpact -Verdict Proceed | ConvertFrom-Json
     Assert-Blocked { & $runner -Id $a.Review.Id -Outcome Improved -Metric Watts -Before 8 -After 6 } 'Seconds' 'startup trial rejects watts'
     Assert-Blocked { & $runner -Id $a.Review.Id -Outcome Improved -Metric PercentPointsPerHour -Before 9 -After 8 } 'Seconds' 'startup trial rejects battery drain'
-    $a = & $runner -Id $a.Review.Id -Outcome Improved -Metric Seconds -Before 30 -After 20 | ConvertFrom-Json
+    $a = & $runner -Id $a.Review.Id -Outcome Improved -Metric Seconds -Before 30 -After 20 -RepeatBefore 31 -RepeatAfter 21 -Matched -NoRegression | ConvertFrom-Json
+    Assert-True ($a.Memory.KnownGood.Count -eq 1 -and [IO.File]::ReadAllText($knownGood).Contains($a.Review.Id)) 'two matched improvements and user confirmation qualify'
+    Assert-True ($a.Memory.KnownBad[0].Id -eq $id1) 'negative lessons survive ordinary review retention'
     Assert-True ($a.PriorTrials.Count -eq 3) 'all trial records retained'
     $legacy = [IO.File]::ReadAllText($journal) | ConvertFrom-Json
     $legacy.Records[0].Measurement.Metric = 'Watts'
-    [IO.File]::WriteAllText($journal,($legacy | ConvertTo-Json -Depth 12))
-    $prior = & $runner -History -Id $a.Review.Id | ConvertFrom-Json
+    $oldRunner = New-TestProject 'legacy'
+    $oldDir = Join-Path (Split-Path $oldRunner) '.windows-team'
+    [void][IO.Directory]::CreateDirectory($oldDir)
+    $legacy.PSObject.Properties.Remove('AttemptLines')
+    [IO.File]::WriteAllText((Join-Path $oldDir 'reviews.json'),($legacy | ConvertTo-Json -Depth 12))
+    $prior = & $oldRunner -History -Id $a.Review.Id | ConvertFrom-Json
+    Assert-True ($prior.Memory.KnownGood.Count -eq 0 -and $prior.Memory.KnownBad.Count -eq 1) 'no invented prior verification during migration'
     Assert-True ($prior.Review.Measurement.Metric -eq 'Watts') 'read legacy metric without rewriting history'
+    $imported = [IO.File]::ReadAllText((Join-Path $oldDir 'reviews.json')) | ConvertFrom-Json
+    $prior = & $oldRunner -History | ConvertFrom-Json
+    Assert-True ($imported.AttemptLines.Count -eq 3 -and $prior.Memory.Attempts.Count -eq 3 -and
+        [IO.File]::ReadAllLines((Join-Path $oldDir 'attempts.jsonl')).Length -eq 3) 'legacy trials imported once across sessions'
+    $check = New-TestProject 'limits'
+    foreach ($cause in 'CPU','Memory','DiskSpace','UserReport','Incomplete') {
+        $r = & $check -Refresh -Focus Responsiveness | ConvertFrom-Json
+        if ($cause -eq 'Memory') {
+            Assert-Blocked { & $check -Id $r.Review.Id -Decision Measure -Finding CPU -Verdict NeedEvidence } 'already requested' 'no duplicate measurement request'
+        }
+        $r = & $check -Id $r.Review.Id -Decision Measure -Finding $cause -Verdict NeedEvidence | ConvertFrom-Json
+    }
+    $r = & $check -History | ConvertFrom-Json
+    Assert-True ($r.Memory.Counts.Responsiveness -eq 5 -and $r.Memory.Escalate -contains 'Responsiveness') 'five deliberate requests trigger escalation'
+    $n = $samples
+    $r = & $check -Refresh -Focus Responsiveness | ConvertFrom-Json
+    Assert-True ($r.Status -eq 'Escalated' -and $n -eq $samples) 'refresh cannot reset the cap'
+    Assert-True ($null -eq $r.Review -and $r.Memory.Attempts.Count -eq 5) 'no sixth proposal'
+    $r = & $check -Focus Battery | ConvertFrom-Json
+    Assert-True ($r.Review.Decision -eq 'Pending' -and $r.Memory.Attempts.Count -eq 5) 'unrelated focus and scans do not consume attempts'
+    Assert-Blocked { & $check -Id $r.Review.Id -Decision DeleteFiles -Verdict Proceed -Finding UserReport } '.' 'destructive actions rejected by fixed choices'
+    $lastTrial = New-TestProject 'last-trial'
+    foreach ($cause in 'CPU','Memory','DiskSpace','UserReport') {
+        $r = & $lastTrial -Refresh -Focus Startup | ConvertFrom-Json
+        $null = & $lastTrial -Id $r.Review.Id -Decision Measure -Finding $cause -Verdict NeedEvidence
+    }
+    $r = & $lastTrial -Refresh -Focus Startup | ConvertFrom-Json
+    $r = & $lastTrial -Id $r.Review.Id -Decision StartupApp -Finding StartupImpact -Verdict Proceed | ConvertFrom-Json
+    $finalId = $r.Review.Id
+    Assert-True ($r.Memory.Escalate -contains 'Startup' -and $r.Review.Outcome -eq 'Open') 'fifth plan reaches the limit'
+    $r = & $lastTrial -Id $finalId -Outcome Worse | ConvertFrom-Json
+    Assert-True ($r.Memory.KnownBad[0].Id -eq $finalId -and $r.Memory.Counts.Startup -eq 5) 'fifth outcome is saved without using another attempt'
+    $r = & $lastTrial -Refresh -Focus Startup | ConvertFrom-Json
+    Assert-True ($r.Status -eq 'Escalated' -and $r.Memory.KnownBad[0].Id -eq $finalId) 'closing the fifth trial cannot restart the loop'
+    foreach ($scenario in 'overlap','side-effects','unmatched') {
+        $probe = New-TestProject $scenario
+        $r = & $probe -Focus Startup | ConvertFrom-Json
+        $r = & $probe -Id $r.Review.Id -Decision StartupApp -Finding StartupImpact -Verdict Proceed | ConvertFrom-Json
+        $repeat = if ($scenario -eq 'overlap') { 33 } else { 21 }
+        $r = & $probe -Id $r.Review.Id -Outcome Improved -Metric Seconds -Before 30 -After 20 -RepeatBefore 31 -RepeatAfter $repeat -Matched:($scenario -ne 'unmatched') -NoRegression:($scenario -ne 'side-effects') | ConvertFrom-Json
+        Assert-True ($r.Memory.KnownGood.Count -eq 0) "no positive lesson for $scenario"
+    }
+    $mixed = New-TestProject 'mixed'
+    $r = & $mixed -Focus Display | ConvertFrom-Json
+    Assert-Blocked { & $mixed -Id $r.Review.Id -Decision Display60Hz -Finding RefreshRate -Verdict Proceed -VerifyWith Seconds } 'before the trial' 'invalid verification plan'
+    $r = & $mixed -Id $r.Review.Id -Decision Display60Hz -Finding RefreshRate -Verdict Proceed | ConvertFrom-Json
+    $r = & $mixed -Id $r.Review.Id -Outcome Inconclusive | ConvertFrom-Json
+    Assert-True ($r.Memory.KnownGood.Count -eq 0 -and $r.Memory.KnownBad.Count -eq 0) 'mixed changes produce no conclusion'
+    $recover = New-TestProject 'interrupted'
+    $r = & $recover -Focus Startup | ConvertFrom-Json
+    $crash = Join-Path (Split-Path $recover) 'Interrupted.ps1'
+    $scriptText = [IO.File]::ReadAllText($recover)
+    [IO.File]::WriteAllText($crash,$scriptText.Replace('$out.Write($chunk,0,$chunk.Length)',"throw 'Interrupted append'"))
+    Assert-Blocked { & $crash -Id $r.Review.Id -Decision StartupApp -Finding StartupImpact -Verdict Proceed } 'Interrupted append' 'interrupt after journal commit'
+    $r = & $recover -History | ConvertFrom-Json
+    $recoveredLog = Join-Path (Split-Path $recover) '.windows-team/attempts.jsonl'
+    Assert-True ($r.Memory.Attempts.Count -eq 1 -and [IO.File]::ReadAllLines($recoveredLog).Length -eq 1) 'finish interrupted append exactly once on history lookup'
+    [IO.File]::AppendAllText($recoveredLog,'{broken')
+    $corruptLog = [IO.File]::ReadAllText($recoveredLog)
+    Assert-Blocked { & $recover -Refresh } 'conflicts' 'partial line blocks new review'
+    Assert-True ([IO.File]::ReadAllText($recoveredLog) -ceq $corruptLog) 'partial log preserved'
     [IO.File]::AppendAllText($File,"# edited")
     Assert-Blocked { & $runner } 'differs' 'modified collector rejected'
     [IO.File]::WriteAllText($journal,'{PRIVATE: [broken')

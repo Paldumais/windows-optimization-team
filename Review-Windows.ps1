@@ -17,6 +17,8 @@ param(
     [Parameter(ParameterSetName='Decide',Mandatory=$true)]
     [Parameter(ParameterSetName='Report',Mandatory=$true)]
     [ValidatePattern('^[a-f0-9]{12}$')][string]$Id,
+    [Parameter(ParameterSetName='Decide')]
+    [ValidateSet('Seconds','PercentPointsPerHour','Watts')][string]$VerifyWith,
     [Parameter(ParameterSetName='Decide',Mandatory=$true)]
     [ValidateSet('Proceed','NeedEvidence','Pause')][string]$Verdict,
     [Parameter(ParameterSetName='Decide',Mandatory=$true)]
@@ -28,11 +30,15 @@ param(
     [string]$Finding,
 
     [Parameter(ParameterSetName='Report',Mandatory=$true)]
-    [ValidateSet('Improved','NoBenefit','Worse','Skipped','Reverted')][string]$Outcome,
+    [ValidateSet('Improved','NoBenefit','Worse','Skipped','Reverted','Inconclusive')][string]$Outcome,
     [Parameter(ParameterSetName='Report')]
     [ValidateSet('Seconds','PercentPointsPerHour','Watts')][string]$Metric,
     [Parameter(ParameterSetName='Report')][ValidateRange(0,100000)][decimal]$Before,
-    [Parameter(ParameterSetName='Report')][ValidateRange(0,100000)][decimal]$After
+    [Parameter(ParameterSetName='Report')][ValidateRange(0,100000)][decimal]$After,
+    [Parameter(ParameterSetName='Report')][ValidateRange(0,100000)][decimal]$RepeatBefore,
+    [Parameter(ParameterSetName='Report')][ValidateRange(0,100000)][decimal]$RepeatAfter,
+    [Parameter(ParameterSetName='Report')][switch]$Matched,
+    [Parameter(ParameterSetName='Report')][switch]$NoRegression
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -85,7 +91,7 @@ function Read-Journal {
                 $row.Focus -notin @('Overall','Startup','Responsiveness','Battery','Display','Stability') -or
                 $row.Decision -notin ($trialNames + @('Pending','Pause','Measure','Keep')) -or
                 $row.Context -isnot [pscustomobject] -or -not $row.Context.Windows -or
-                $row.Outcome -notin @('Open','Improved','NoBenefit','Worse','Skipped','Reverted','None')) {
+                $row.Outcome -notin @('Open','Improved','NoBenefit','Worse','Skipped','Reverted','Inconclusive','None')) {
                 throw 'Invalid record'
             }
             if ($row.Workload -notin @('Unknown','Idle','Active') -or
@@ -118,10 +124,13 @@ function Read-Journal {
 }
 
 function Save-Journal($State) {
+    Write-LocalFile $journal (ConvertTo-Json -InputObject $State -Depth 12)
+}
+
+function Write-LocalFile([string]$journal,[string]$Text) {
     # Write a complete replacement beside the original, with the exclusive lock held.
     $temp = [IO.Path]::Combine($folder,([guid]::NewGuid().ToString('N') + '.tmp'))
-    $json = ConvertTo-Json -InputObject $State -Depth 12
-    $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+    $bytes = [Text.Encoding]::UTF8.GetBytes($Text)
     if ($bytes.Length -gt 524288) { throw 'History is too large. Original preserved.' }
     # Start cleanup only after CreateNew succeeds. Never remove a pre-existing file.
     $published = $false
@@ -179,16 +188,179 @@ function Test-SameContext($Left,$Right) {
     return ((ConvertTo-Json $Left -Compress -Depth 5) -ceq (ConvertTo-Json $Right -Compress -Depth 5))
 }
 
+# The journal commits each event along with the decision. Its exact JSON lines
+# let us finish an interrupted append without changing an existing log entry.
+function Add-AttemptEvent($State,$Row,$Kind,$Plan=$null,$Evidence=$null) {
+    $event = [ordered]@{
+        Kind=$Kind; Id=$Row.Id; Utc=$stamp; Focus=$Row.Focus; Decision=$Row.Decision
+        Finding=$Row.Finding; Outcome=$Row.Outcome; Measurement=$Row.Measurement
+        Verification=$Plan; Evidence=$Evidence
+    }
+    if ($Kind -eq 'Legacy') { $event.Utc=$Row.Utc }
+    $State.AttemptLines += @(ConvertTo-Json -InputObject $event -Depth 6 -Compress)
+}
+
+function New-Verification($Choice,$Unit) {
+    # Saved plans are checked against this protocol. Version it before changing the rules or wording.
+    if ($Choice -eq 'StartupApp') {
+        if ($Unit -and $Unit -ne 'Seconds') { throw 'Use Seconds for startup time.' }
+        $Unit='Seconds'
+        $change='Disable one optional startup item'
+        $undo='Re-enable the same item in Startup apps'
+        $test='Time sign-in until the same app is usable at comparable routine restarts on the same power source.'
+    } else {
+        if (-not $Unit) { $Unit='PercentPointsPerHour' }
+        if ($Unit -notin @('Watts','PercentPointsPerHour')) { throw 'Choose Watts or PercentPointsPerHour before the trial.' }
+        $test='Compare matched 30-60 minute unplugged runs with the same brightness, apps and workload.'
+        if ($Choice -eq 'BalancedOnBattery') {
+            $change='Change battery Power mode from Best performance to Balanced'
+            $undo='Restore Best performance for battery only'
+        } else {
+            $change='Change the internal display from 120 Hz to 60 Hz'
+            $undo='Restore the original 120 Hz display setting'
+        }
+    }
+    return [ordered]@{
+        Change=$change; Undo=$undo; Metric=$Unit; Test=$test
+        Pass='Compare twice. Both trial readings must be lower than both baselines, with no regression.'
+        Stop='Restore the original for a regression or unclear benefit. Stop for any safety concern.'
+    }
+}
+
+function Get-AttemptMemory($State) {
+    # Up to five planned actions per focus plus one result per allowed trial.
+    $limit = 5
+    $counts=@{}
+    $plans=@{}
+    $results=@{}
+    $good=@()
+    $bad=@()
+    $history=@()
+    if ($State.AttemptLines -isnot [array] -or $State.AttemptLines.Count -gt (6 * $limit + $trialNames.Count)) {
+        throw 'Invalid attempt history. Preserve the local files and stop.'
+    }
+    foreach ($line in $State.AttemptLines) {
+        try {
+            if ($line -isnot [string] -or $line -match '[\r\n]') { throw 'Invalid line' }
+            $e = ConvertFrom-Json -InputObject $line
+            if ($e.Id -cnotmatch '^[a-f0-9]{12}$' -or
+                $e.Focus -notin @('Overall','Startup','Responsiveness','Battery','Display','Stability') -or
+                $e.Kind -notin @('Plan','Measure','Result','Legacy')) { throw 'Invalid event' }
+            [void][datetime]::ParseExact($e.Utc,'yyyy-MM-dd HH:mm:ss',[cultureinfo]::InvariantCulture)
+            $key = $e.Id
+            if ($e.Kind -ne 'Result') {
+                if ($plans.ContainsKey($key)) { throw 'Repeated attempt' }
+                $counts[$e.Focus] = 1 + [int]$counts[$e.Focus]
+                if ($counts[$e.Focus] -gt $limit) { throw 'Limit exceeded' }
+                $plans[$key]=$e
+            }
+            if ($e.Kind -eq 'Measure') {
+                if ($e.Decision -ne 'Measure' -or $e.Outcome -ne 'None') { throw 'Invalid request' }
+            } else {
+                $trial = $State.Records | Where-Object { $_.Id -eq $key }
+                if (-not $trial -or $trial.Decision -notin $trialNames -or
+                    $trial.Decision -ne $e.Decision -or $trial.Focus -ne $e.Focus -or
+                    $trial.Finding -ne $e.Finding) { throw 'Unmatched trial' }
+                if ($e.Kind -eq 'Plan') {
+                    $expected = New-Verification $e.Decision $e.Verification.Metric
+                    if ($e.Outcome -ne 'Open' -or -not (Test-SameContext $expected $e.Verification)) { throw 'Invalid plan' }
+                }
+                if ($e.Kind -eq 'Result' -or ($e.Kind -eq 'Legacy' -and $e.Outcome -ne 'Open')) {
+                    $plan=$plans[$key]
+                    if ($plan.Kind -eq 'Plan' -and $e.Measurement -and
+                        $plan.Verification.Metric -ne $e.Measurement.Metric) { throw 'Changed metric' }
+                    if (-not $plan -or $results.ContainsKey($key) -or $trial.Outcome -ne $e.Outcome -or
+                        $e.Outcome -eq 'Open' -or $trial.Measurement.Metric -ne $e.Measurement.Metric -or
+                        $trial.Measurement.Before -ne $e.Measurement.Before -or
+                        $trial.Measurement.After -ne $e.Measurement.After) { throw 'Conflicting result' }
+                    $results[$key]=$e
+                    # A user report is enough to avoid a dead end. Success requires
+                    # the original protocol, comparable repeated data and user confirmation.
+                    if ($e.Outcome -in @('Worse','NoBenefit')) { $bad += $e }
+                    if ($e.Outcome -eq 'Improved' -and $plan.Kind -eq 'Plan' -and
+                        $e.Measurement.Metric -eq $plan.Verification.Metric -and
+                        $e.Evidence.Matched -is [bool] -and $e.Evidence.Matched -and
+                        $e.Evidence.NoRegression -is [bool] -and $e.Evidence.NoRegression -and
+                        $null -ne $e.Measurement.Before -and $null -ne $e.Measurement.After -and
+                        $null -ne $e.Evidence.RepeatBefore -and $null -ne $e.Evidence.RepeatAfter -and
+                        [math]::Max([decimal]$e.Measurement.After,[decimal]$e.Evidence.RepeatAfter) -lt
+                        [math]::Min([decimal]$e.Measurement.Before,[decimal]$e.Evidence.RepeatBefore)) {
+                        $good += $e
+                    }
+                }
+            }
+            $history += $e
+        } catch { throw 'Invalid or conflicting attempt evidence. Preserve the files and stop.' }
+    }
+    foreach ($trial in $State.Records) {
+        if ($trial.Decision -notin $trialNames) { continue }
+        if ($plans[$trial.Id].Kind -notin @('Plan','Legacy') -or
+            ($trial.Outcome -ne 'Open') -ne $results.ContainsKey($trial.Id)) {
+            throw 'Incomplete trial evidence. Preserve the files and stop.'
+        }
+    }
+    $escalate = @($counts.Keys | Where-Object { $counts[$_] -ge $limit })
+    return [ordered]@{ LimitPerFocus=$limit; Counts=$counts; Escalate=$escalate
+        KnownBad=$bad; KnownGood=$good; Attempts=$history }
+}
+
+function Sync-AttemptFiles($State,$Memory,$Migrate=$false) {
+    # Only append complete new lines. Refuse diverging or partially written evidence.
+    $log=[IO.Path]::Combine($folder,'attempts.jsonl')
+    Assert-LocalPath $log
+    $existing=''
+    if ([IO.File]::Exists($log)) {
+        if ([IO.FileInfo]::new($log).Length -gt 524288) { throw 'Attempt log too large. Preserve it and stop.' }
+        try { $existing=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($log)) }
+        catch { throw 'Cannot read the attempt log. Preserve the files and stop.' }
+    }
+    $expected=''
+    if ($State.AttemptLines.Count) { $expected=($State.AttemptLines -join "`n") + "`n" }
+    if (($existing -and -not $existing.EndsWith("`n")) -or
+        -not $expected.StartsWith($existing,[StringComparison]::Ordinal)) {
+        throw 'Attempt log conflicts with the journal. Preserve both files and stop.'
+    }
+    # Freeze the first import before appending. A later PowerShell version may
+    # serialize the same legacy readings differently.
+    if ($Migrate) { Save-Journal $State }
+    if (-not [IO.File]::Exists($log) -or $existing.Length -lt $expected.Length) {
+        $chunk=[Text.Encoding]::UTF8.GetBytes($expected.Substring($existing.Length))
+        $out=[IO.File]::Open($log,'Append','Write','None')
+        try { $out.Write($chunk,0,$chunk.Length); $out.Flush($true) }
+        finally { $out.Dispose() }
+    }
+    foreach ($type in 'Good','Bad') {
+        $file=[IO.Path]::Combine($folder,('known-' + $type.ToLowerInvariant() + '.md'))
+        Assert-LocalPath $file
+        $heading = if ($type -eq 'Good') { 'Repeated improvement with no reported regression' }
+                   else { 'Reported worse or ineffective. Do not repeat these trials.' }
+        $lines=@("# Known $type", '', $heading, 'Generated from attempts.jsonl. Local to this PC. Edits will be replaced.', '')
+        foreach ($entry in $Memory["Known$type"]) {
+            $plan = $Memory.Attempts | Where-Object { $_.Id -eq $entry.Id -and $_.Kind -eq 'Plan' }
+            $change = if ($plan) { $plan.Verification.Change } else { $entry.Decision }
+            $lines += "- $change. $($entry.Focus) / $($entry.Outcome) (review $($entry.Id))"
+        }
+        if ($lines.Count -eq 5) { $lines += 'No qualifying results yet.' }
+        $text=($lines -join "`n") + "`n"
+        if ([IO.File]::Exists($file)) {
+            if ([IO.FileInfo]::new($file).Length -gt 65536) { throw 'Unexpected summary size. Preserve local files and stop.' }
+            if ([IO.File]::ReadAllText($file) -ceq $text) { continue }
+        }
+        Write-LocalFile $file $text
+    }
+}
+
 function Show-Result($Status,$Row,$Records) {
     $trials = @($Records | Where-Object { $_.Decision -in $trialNames } |
         Select-Object Id,Utc,Focus,Decision,Outcome,Measurement,OutcomeUtc)
-    [ordered]@{ Status=$Status; Review=$Row; PriorTrials=$trials } | ConvertTo-Json -Depth 10
+    [ordered]@{ Status=$Status; Review=$Row; PriorTrials=$trials; Memory=$memory } | ConvertTo-Json -Depth 10
 }
 
 Assert-LocalPath $PSScriptRoot
 Assert-LocalPath $folder
 if ($mode -eq 'History' -and -not [IO.Directory]::Exists($folder)) {
-    '{"Version":1,"Records":[]}'
+    $empty = Get-AttemptMemory @{ AttemptLines=@(); Records=@() }
+    [ordered]@{ Version=1; Records=@(); Memory=$empty } | ConvertTo-Json -Depth 5
     return
 }
 [void][IO.Directory]::CreateDirectory($folder)
@@ -199,6 +371,24 @@ catch { throw 'The review folder is locked or inaccessible. Do not elevate. Retr
 try {
     Assert-LocalPath $journal
     $state = Read-Journal
+    $legacyJournal = -not $state.PSObject.Properties['AttemptLines']
+    if ($legacyJournal) {
+        # Older journals had no predeclared verification. Import without inventing it.
+        $state = [pscustomobject]@{ Version=1; Records=$state.Records; AttemptLines=@() }
+        foreach ($old in $state.Records) {
+            if ($old.Decision -in $trialNames) { Add-AttemptEvent $state $old 'Legacy' }
+        }
+    }
+    $memory = Get-AttemptMemory $state
+    if ([IO.File]::Exists($journal)) {
+        Sync-AttemptFiles $state $memory ($legacyJournal -and $state.AttemptLines.Count -gt 0)
+    } else {
+        foreach ($name in 'attempts.jsonl','known-good.md','known-bad.md') {
+            if ([IO.File]::Exists([IO.Path]::Combine($folder,$name))) {
+                throw 'Missing review journal. Preserve the existing evidence and stop.'
+            }
+        }
+    }
     if ($mode -eq 'History') {
         if ($Id) {
             $selected = $state.Records | Where-Object { $_.Id -eq $Id }
@@ -207,12 +397,17 @@ try {
         } else {
             $rows = @($state.Records | Select-Object Id,Utc,Focus,Workload,PowerMode,Decision,
                 Verdict,Finding,Outcome,Measurement,OutcomeUtc)
-            [ordered]@{ Version=1; Records=$rows } | ConvertTo-Json -Depth 5
+            [ordered]@{ Version=1; Records=$rows; Memory=$memory } | ConvertTo-Json -Depth 10
         }
         return
     }
 
     if ($mode -eq 'Review') {
+        if ($Focus -in $memory.Escalate) {
+            # History and completion of the fifth trial stay available, without another scan.
+            Show-Result 'Escalated' $null $state.Records
+            return
+        }
         $context = Read-Summary Context
         $safety = Get-Safety $context
         # A new warning, reboot or power change breaks the reuse window across all topics.
@@ -265,13 +460,25 @@ try {
             }
             if ($Verdict -eq 'Pause') { $Decision='Pause' }
             if ($Verdict -eq 'NeedEvidence' -and $Decision -ne 'Pause') { $Decision='Measure' }
+            $plan = $null
+            if ($Decision -in $trialNames -or $Decision -eq 'Measure') {
+                if ($memory.Counts[$row.Focus] -ge $memory.LimitPerFocus) {
+                    throw 'Five attempts reached for this focus. Stop and escalate to a human review.'
+                }
+                if ($state.Records | Where-Object { $_.Outcome -eq 'Open' }) {
+                    throw 'Another trial is open. Consult prior results before starting an attempt.'
+                }
+                if ($Decision -eq 'Measure' -and ($memory.Attempts | Where-Object {
+                    $_.Kind -eq 'Measure' -and $_.Focus -eq $row.Focus -and $_.Finding -eq $Finding
+                })) { throw 'Evidence already requested. Use history and escalate if still unresolved.' }
+            }
             if ($Decision -in $trialNames) {
                 $current = Read-Summary Context
                 if ((Get-Safety $current) -ne 'Review' -or -not (Test-SameContext $current $row.Context)) {
                     throw 'Conditions changed. Refresh before proposing any trial.'
                 }
-                if ($state.Records | Where-Object { $_.Decision -eq $Decision -or $_.Outcome -eq 'Open' }) {
-                    throw 'This trial was already proposed or another trial is open. Consult prior results.'
+                if ($state.Records | Where-Object { $_.Decision -eq $Decision }) {
+                    throw 'This trial was already proposed. Consult prior results.'
                 }
                 if ($Decision -eq 'BalancedOnBattery' -and ($current.PowerSource -ne 'Battery' -or
                     $row.PowerMode -ne 'Performance' -or $Finding -ne 'PowerMode')) {
@@ -284,9 +491,12 @@ try {
                 if ($Decision -eq 'StartupApp' -and ($row.Focus -ne 'Startup' -or $Finding -ne 'StartupImpact')) {
                     throw 'A startup issue and a confirmed optional high-impact app are required.'
                 }
+                $plan = New-Verification $Decision $VerifyWith
                 $row.Outcome='Open'
             }
             $row.Decision=$Decision; $row.Verdict=$Verdict; $row.Finding=$Finding
+            if ($plan) { Add-AttemptEvent $state $row 'Plan' $plan }
+            elseif ($Decision -eq 'Measure') { Add-AttemptEvent $state $row 'Measure' }
             $status='Decided'
         } else {
             if ($row.Decision -notin $trialNames -or $row.Outcome -ne 'Open') {
@@ -305,12 +515,29 @@ try {
                     $Metric -notin @('Watts','PercentPointsPerHour')) {
                     throw 'Use Watts or PercentPointsPerHour for battery drain. Report task timing separately.'
                 }
+                $start = $memory.Attempts | Where-Object { $_.Id -eq $Id -and $_.Kind -eq 'Plan' }
+                if ($start -and $Metric -ne $start.Verification.Metric) {
+                    throw 'Measurement unit differs from the saved plan. Keep the original unit.'
+                }
                 $row.Measurement = [ordered]@{ Metric=$Metric; Before=$Before; After=$After }
             }
+            $evidence = $null
+            if ($Matched -or $NoRegression -or $PSBoundParameters.ContainsKey('RepeatBefore') -or
+                $PSBoundParameters.ContainsKey('RepeatAfter')) {
+                if (-not $Metric -or -not $PSBoundParameters.ContainsKey('RepeatBefore') -or
+                    -not $PSBoundParameters.ContainsKey('RepeatAfter')) {
+                    throw 'Include both repeat readings with the original comparison.'
+                }
+                $evidence = [ordered]@{ RepeatBefore=$RepeatBefore; RepeatAfter=$RepeatAfter
+                    Matched=[bool]$Matched; NoRegression=[bool]$NoRegression }
+            }
             $row.Outcome=$Outcome; $row.OutcomeUtc=$stamp
+            Add-AttemptEvent $state $row 'Result' $null $evidence
             $status='Recorded'
         }
     }
+    $memory = Get-AttemptMemory $state
     Save-Journal $state
+    Sync-AttemptFiles $state $memory
     Show-Result $status $row $state.Records
 } finally { $lock.Dispose() }

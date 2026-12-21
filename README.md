@@ -26,6 +26,7 @@ first and avoid further testing.
 
 | What you want | What to say |
 | --- | --- |
+| Check for dead ends | Show the known bad and verified good results for this issue. |
 | View past decisions | Show my Windows team history without scanning. |
 | Resume a review | Continue the last review. Skip completed work. |
 | Report a trial | I tried the suggested setting. It made scrolling worse, so I restored the old value. Record that outcome. |
@@ -46,31 +47,66 @@ The coordinator saves the decision before presenting it. The standalone
 runner collects evidence and enforces safety checks. Agent reasoning requires
 a Codex chat.
 
-## What gets saved
+## How the team remembers previous work
 
-The runner writes `.windows-team/reviews.json` in the open project folder,
-with a lock file and temporary files for safe replacement. The JSON includes
-UTC timestamps, selected system measurements, decision and reason codes,
-trial status and optional before/after numbers. It omits full event logs,
-usernames, serials and chat transcripts. The applicable output becomes part
-of the Codex conversation.
+The runner keeps four local files under `.windows-team/` in your project.
+Git ignores this folder. The data is plain text, so keep the checkout private,
+outside cloud sync and specific to one PC. Use the same folder across chats.
 
-The journal retains 30 ordinary reviews plus one record for each of the
-three supported trial types. A trial stays open until you report a result.
-A closed or skipped trial type stays recorded and will not be proposed again
-in that journal, even after a fresh scan. A startup trial covers the whole
-category because the journal does not store app names.
+| File | What it contains |
+| --- | --- |
+| `attempts.jsonl` | An append-only record of deliberate evidence requests, trial plans and outcomes, linked by review ID. |
+| `known-bad.md` | Trials reported as worse or ineffective. The team checks these first. |
+| `known-good.md` | Improvements that met their predeclared test and had no reported regression. |
+| `reviews.json` | The last 30 ordinary reviews, all three possible trial records and an exact copy of the attempt lines for recovery. |
 
-The journal records one optional comparison per trial. Use seconds for startup
-time and watts or battery percentage points per hour for power and display
-trials. Describe any slowdown separately in chat. If a unit is rejected, the
-trial stays open so you can correct it without another scan. Existing records
-remain readable.
+The two Markdown files are generated summaries. The team reads the same
+validated results through `-History`. Editing a summary cannot alter the
+evidence or authorize a new change. Edits are replaced on the next sync.
+The runner also uses a lock file and temporary files during saves.
 
-**Keep the folder private and specific to this PC.** The journal is plain
-text and ignored by Git. Use a local folder outside cloud sync, never upload
-the journal, and update the existing checkout to preserve history. A new
-folder starts with no history.
+### One change per attempt
+
+The team saves a plan with one change, a metric, a comparison method, a
+success rule and an undo step before asking you to try anything. For
+startup, measure seconds until the same app is usable. For power or display,
+use battery percentage points per hour or select watts in advance. One
+setting at a time keeps the cause of any improvement clear.
+
+For a verified improvement, collect two baseline readings and two trial
+readings in comparable conditions. Both trial readings must be lower than
+both baselines. Confirm that only one setting changed and nothing else got
+worse. A single improvement stays provisional. Skipping a trial, reversing
+it or reporting inconclusive evidence creates no positive or negative lesson.
+If several settings changed together, report the result as inconclusive.
+
+### When the team stops
+
+- Only one trial can be open. Each of the three setting changes can be
+  proposed once per journal. The startup trial covers the entire category
+  because the tool does not store app names.
+- Five deliberate attempts per focus trigger human review. Each new trial
+  plan or explicit request for a measurement counts once. A repeated request
+  for the same finding in the same focus is blocked. Scans, automatic safety
+  holds, history reads and outcome reports cost no attempts. Refreshing or
+  starting another chat cannot reset this limit.
+- Destructive changes are outside the team's scope. The team stops and asks
+  for human review immediately if a proposed action risks data or security.
+
+### Updates and recovery
+
+On first use, including a history lookup, the runner saves existing trials
+as legacy evidence. It never invents a verification plan for an old
+improvement. A local lock serializes writes.
+The runner commits the journal first and then appends the exact new lines.
+After an interruption, ask for history to finish a missing append. A partial
+line or conflicting log stops the review. Preserve the folder for inspection
+instead of deleting or manually repairing the evidence.
+
+Append-only describes how the runner writes. Anyone with local write access
+could still edit both files. Keep private backups if the history matters.
+Do not upload this folder. The summary returned to Codex becomes part of
+the conversation. The collector omits full logs, usernames and serials.
 
 ## Safety boundaries
 
