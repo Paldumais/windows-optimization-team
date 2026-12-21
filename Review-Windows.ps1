@@ -67,9 +67,14 @@ function Read-Journal {
     if (-not [IO.File]::Exists($journal)) {
         return [pscustomobject]@{ Version=1; Records=@() }
     }
+    # Only expose fixed categories. Parser and filesystem errors can include private data.
+    $reason = 'Read error'
     try {
         if ([IO.FileInfo]::new($journal).Length -gt 524288) { throw 'Too large' }
-        $state = [IO.File]::ReadAllText($journal) | ConvertFrom-Json
+        $raw = [IO.File]::ReadAllText($journal)
+        $reason = 'Parse error'
+        $state = ConvertFrom-Json -InputObject $raw
+        $reason = 'Invalid record'
         if ($state.Version -ne 1 -or $state.Records -isnot [array] -or
             $state.Records.Count -gt 33) { throw 'Invalid format' }
         $seen = @{}
@@ -105,7 +110,10 @@ function Read-Journal {
         }
         return $state
     } catch {
-        throw 'Cannot validate local history. The original file was left intact. Review it privately before continuing.'
+        $categories = @('Too large','Invalid format','Invalid record','Invalid safety data',
+                        'Invalid trial','Overlapping trials','Unexpected outcome')
+        if ($_.Exception.Message -cin $categories) { $reason = $_.Exception.Message }
+        throw "Cannot validate local history ($reason). The original file was left intact. Review it privately before continuing."
     }
 }
 
@@ -115,12 +123,23 @@ function Save-Journal($State) {
     $json = ConvertTo-Json -InputObject $State -Depth 12
     $bytes = [Text.Encoding]::UTF8.GetBytes($json)
     if ($bytes.Length -gt 524288) { throw 'History is too large. Original preserved.' }
+    # Start cleanup only after CreateNew succeeds. Never remove a pre-existing file.
+    $published = $false
     $stream = [IO.File]::Open($temp,'CreateNew','Write','None')
-    try { $stream.Write($bytes,0,$bytes.Length); $stream.Flush($true) }
-    finally { $stream.Dispose() }
-    if ([IO.File]::Exists($journal)) {
-        [IO.File]::Replace($temp,$journal,[NullString]::Value)
-    } else { [IO.File]::Move($temp,$journal) }
+    try {
+        $stream.Write($bytes,0,$bytes.Length)
+        $stream.Flush($true)
+        $stream.Dispose()
+        $stream = $null
+        if ([IO.File]::Exists($journal)) {
+            [IO.File]::Replace($temp,$journal,[NullString]::Value)
+        } else { [IO.File]::Move($temp,$journal) }
+        $published = $true
+    } finally {
+        # Best effort only. A cleanup failure must not hide the original save error.
+        if ($null -ne $stream) { try { $stream.Dispose() } catch {} }
+        if (-not $published) { try { [IO.File]::Delete($temp) } catch {} }
+    }
 }
 
 function Get-Safety($Context) {
@@ -277,6 +296,14 @@ try {
                 if (-not $Metric -or -not $PSBoundParameters.ContainsKey('Before') -or
                     -not $PSBoundParameters.ContainsKey('After') -or $Outcome -eq 'Skipped') {
                     throw 'Supply metric, before and after together for a performed trial.'
+                }
+                # Apply unit checks to new results only. Older journals remain readable.
+                if ($row.Decision -eq 'StartupApp' -and $Metric -ne 'Seconds') {
+                    throw 'Use Seconds for startup time.'
+                }
+                if ($row.Decision -in @('BalancedOnBattery','Display60Hz') -and
+                    $Metric -notin @('Watts','PercentPointsPerHour')) {
+                    throw 'Use Watts or PercentPointsPerHour for battery drain. Report task timing separately.'
                 }
                 $row.Measurement = [ordered]@{ Metric=$Metric; Before=$Before; After=$After }
             }
