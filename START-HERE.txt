@@ -1,95 +1,124 @@
 WINDOWS OPTIMIZATION TEAM
 
-Open the project on your PC
+Stop before any command, even a history lookup, if files are at risk,
+a drive disappears or crashes recur. Protect your data and seek help.
+Reject any step that could destroy data or weaken security.
+
+You need    Local Codex, a standard account and Windows PowerShell
+            5.1 or later with permission to run local scripts.
+You give    A review request. Include the task, symptom and power
+            source for a specific issue.
+You get     A review ID, one decision and a next step, or a reason to
+            stop. Only you can change a Windows setting.
+
+Start a local review
+--------------------
+Reuse your existing project folder if you already set up the team.
+Skip to step 7 if the project is open and its rules have not changed.
+
+1. Clone the repository or extract the ZIP to a private, writable folder
+   on this PC. Avoid linked folders, OneDrive and shared locations.
+2. Check that AGENTS.md, .codex and both PowerShell scripts are together.
+3. Inspect the files before trusting the project.
+4. Open the folder containing AGENTS.md in Codex with Ctrl + O.
+5. Select Windows native with the normal sandbox and Ask for approval.
+6. Restart Codex after adding or updating project rules.
+7. Send this request in a local chat in that project.
+
+   Run the Windows team. Reuse previous work. Balance responsiveness,
+   battery life and stability. Save the safest next step. Leave Windows
+   settings unchanged.
+
+Allow about ten seconds for new measurements. Codex checks conditions
+and safety before reusing recent readings.
+
+Follow the decision
+-------------------
+  Keep       Leave the current settings alone.
+  Measure    Provide only the requested observation. Find Power mode for
+             your current power source in Settings > System > Power & battery.
+  Pause      Stop testing until you resolve the safety concern.
+  Trial      Test one setting or report Skipped if you decline.
+  Escalated  Seek human help with a summary and existing IDs. Codex
+             creates no new ID. You can still close an open trial.
+
+Test one setting (optional)
 ---------------------------
-1. Extract the ZIP or clone the repository to a private local folder.
-   Keep .codex and both PowerShell scripts together with AGENTS.md.
-   Keep this folder on one PC and outside OneDrive or shared locations.
-2. In Codex press Ctrl + O. Open the folder containing AGENTS.md.
-   Use Windows native, the normal sandbox and Ask for approval. Review
-   the files before trusting the project. Restart Codex for new rules.
-3. Open a local chat in that project. Send this request.
+1. Read the saved plan, including the test, success rule and undo step.
+2. Write down the original setting.
+3. Measure the baseline. Use two readings per setting for verification.
+4. Change only the setting in the plan.
+5. Repeat the task under matching conditions on the same power source.
+6. Restore the original immediately if the benefit is unclear or anything
+   gets worse. Stop early if you notice a safety concern.
 
-   Run the Windows team. Check for previous work, decide the safest
-   next step and save the result. Leave Windows settings unchanged.
+Time routine sign-ins in seconds until the same app becomes usable.
+Skip extra restarts. For power or display, compare unplugged runs of
+30 to 60 minutes. Use the planned unit of watts or battery percentage
+points lost per hour. Report task time separately.
 
-For repeat visits use the same folder. Ask "Show my Windows team history
-without scanning." To refresh, say "My symptoms changed. Take a fresh
-baseline." History persists across chats in this folder. A new ZIP folder
-has separate history. Update the existing checkout to keep previous work.
+Report the outcome once
+-----------------------
+Report only what you observed. Omit missing numbers. Include both pairs
+together if you repeated the test. Never repeat an unsafe test.
 
-Optional PowerShell policy check
---------------------------------
-In a normal Windows PowerShell window you can inspect the effective policy
-and the individual scopes with these two read-only commands.
+   Record the outcome for review [ID]. My [unit] readings were [baseline
+   readings] before and [trial readings] after. I [kept or restored] the
+   setting. Conditions [matched or differed]. I changed [number] settings.
+   I noticed [effects, including any downsides].
+
+Report Inconclusive for combined changes. Report Worse for a downside
+from a single change, even if you restored the setting.
+
+Confirm one change, matching conditions and no downsides for verification.
+Both trial readings must fall below both baseline readings.
+
+Return to the same project
+--------------------------
+Update the existing folder to keep history. A new ZIP folder starts fresh.
+Ask "Show my Windows team history without scanning." For a new symptom,
+say "My symptoms changed. Take a fresh baseline."
+
+Ask "Which tests should we avoid repeating, and which gains did we verify?"
+Read known-bad.md and known-good.md under .windows-team for summaries
+that Codex rebuilds from saved evidence. Keep the folder private. Never
+edit, upload or commit its files.
+
+Codex stops after five deliberate measurement requests or trial plans
+for one focus. Scans and history lookups do not count.
+
+Handle a blocked or interrupted review
+--------------------------------------
+  Cloud or blocked scripts   Use the manual checklist below. Keep the
+                             policy, sandbox and standard permissions.
+                             Never unblock files, paste blocked scripts
+                             into a terminal or grant full access.
+  Mismatched scripts         Restore both from one trusted version.
+  Locked history             Wait for the other review to finish before
+                             retrying. Leave the lock file in place.
+  Interrupted save           Check history before resubmitting anything.
+  Damaged or conflicting log Stop. Preserve the folder for inspection.
+                             Never overwrite it to force a review.
+
+Check policy only if needed
+---------------------------
+Run each read-only command in a standard Windows PowerShell window to
+inspect the effective policy and the individual scopes.
 
    Get-ExecutionPolicy
    Get-ExecutionPolicy -List
 
-If every scope is Undefined, Windows PowerShell on Windows clients defaults
-to Restricted. Depending on the browser and extraction tool, Windows may
-flag scripts from a downloaded ZIP as coming from the internet. Cloning
-with Git does not change the policy. If scripts are blocked, leave the
-policy in place and use the manual checklist below.
+Windows PowerShell on Windows clients defaults to Restricted when all
+scopes show Undefined. Browsers and extraction tools can mark ZIP scripts
+as coming from the internet. Cloning with Git leaves policy unchanged.
 
-What to expect
---------------
-The team may take about ten seconds to collect a new baseline. A repeat
-review checks the current context and safety indicators before reusing
-recent measurements. If the team needs to know your power mode, check
-Settings > System > Power & battery for the current power source.
-
-You will get one decision and a review ID. Keep means no action is needed.
-Measure means the team needs one observation. Pause means investigate a
-safety issue first. Any trial is optional. Only you change the setting.
-
-Before making a change, read the saved plan. Record the original value
-and collect the baseline first. Change only that one setting. Compare the
-same task on the same power source. Restore the original if the gain is
-unclear or anything gets worse. In the same project, tell Codex the actual
-result. Replace the bracketed fields in the following message.
-
-   Record the outcome for review [ID]. My [metric] went from [before]
-   to [after]. I [kept or reversed] the change. I noticed [side effects].
-
-Use seconds for startup time. For a power or display trial, use watts or
-percentage points of battery charge lost per hour. Mention task timing
-separately so the team can check for a slowdown. If you have no numbers,
-report only what you observed.
-
-For stronger evidence, collect two baseline readings and two trial
-readings. Report both pairs together before the trial is closed. Confirm
-whether conditions matched, only one setting changed and anything got
-worse. Both trial numbers must beat both baselines for a verified gain.
-If multiple settings changed, report the comparison as inconclusive.
-
-Finding previous results
+Use the manual checklist
 ------------------------
-Ask "Which tests should we avoid repeating, and which gains did we verify?"
-The team checks local history. You can also read known-bad.md and
-known-good.md under .windows-team. They are rebuilt from saved evidence.
-Keep the folder private. Do not edit, upload or commit these files.
+Ask Codex for a manual review. Share only the relevant fields.
 
-The team stops after five deliberate requests or trial plans for a topic.
-It can still record the final outcome. Scans and history lookups are free.
-If the next step could damage data or security, it stops immediately.
-Use the saved IDs and a short summary to seek human help.
+  Settings > System > About            Windows version and OS build
+  Settings > System > Power & battery  Power mode and power source
+  Task Manager > Performance           CPU and available memory
+  Start > View reliability history     Matching event name, time and code
 
-If the scripts cannot run
--------------------------
-Stay in a standard user session. Do not change execution policy, unblock
-files, paste a blocked script into a terminal or grant full access.
-If a script is mismatched, restore both scripts from a trusted version.
-If the history is damaged or locked, preserve it and close other active
-reviews before retrying. Do not edit or overwrite it to force a run.
-
-In a cloud session or if local checks are blocked, ask for a manual review.
-Share only the relevant fields from these Windows screens.
-
-  Settings > System > About                   Windows version and OS build
-  Settings > System > Power & battery         Power mode and AC or battery
-  Task Manager > Performance                  CPU and available memory
-  Start > View reliability history            Relevant event time and code
-
-Avoid testing if files are at risk or the drive has disappeared. Protect
-your data first. Manual reviews cannot update the local journal automatically.
+Manual reviews cannot save to the local journal automatically.
