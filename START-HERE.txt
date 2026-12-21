@@ -43,10 +43,11 @@ You will get one decision and a review ID. Keep means no action is needed.
 Measure means the team needs one observation. Pause means investigate a
 safety issue first. Any trial is optional. Only you change the setting.
 
-Record the original value first. Compare the same task on the same power
-source. Restore the original for an unclear gain or a regression. In the
-same project, tell Codex the actual result. For example, replace the
-bracketed fields in the following message.
+Before making a change, read the saved plan. Record the original value
+and collect the baseline first. Change only that one setting. Compare the
+same task on the same power source. Restore the original if the gain is
+unclear or anything gets worse. In the same project, tell Codex the actual
+result. Replace the bracketed fields in the following message.
 
    Record the outcome for review [ID]. My [metric] went from [before]
    to [after]. I [kept or reversed] the change. I noticed [side effects].
@@ -56,9 +57,23 @@ percentage points of battery charge lost per hour. Mention task timing
 separately so the team can check for a slowdown. If you have no numbers,
 report only what you observed.
 
-The runner stores structured values and optional measurements in
-.windows-team/reviews.json. It does not store the full message. Keep that
-folder private. Never commit it or share raw logs, keys or personal paths.
+For stronger evidence, collect two baseline readings and two trial
+readings. Report both pairs together before the trial is closed. Confirm
+whether conditions matched, only one setting changed and anything got
+worse. Both trial numbers must beat both baselines for a verified gain.
+If multiple settings changed, report the comparison as inconclusive.
+
+Finding previous results
+------------------------
+Ask "Which tests should we avoid repeating, and which gains did we verify?"
+The team checks local history. You can also read known-bad.md and
+known-good.md under .windows-team. They are rebuilt from saved evidence.
+Keep the folder private. Do not edit, upload or commit these files.
+
+The team stops after five deliberate requests or trial plans for a topic.
+It can still record the final outcome. Scans and history lookups are free.
+If the next step could damage data or security, it stops immediately.
+Use the saved IDs and a short summary to seek human help.
 
 If the scripts cannot run
 -------------------------
