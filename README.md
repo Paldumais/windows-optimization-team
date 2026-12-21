@@ -1,139 +1,174 @@
 # Windows Optimization Team
 
-Ask Codex for a Windows review that remembers previous work. The team weighs
-responsiveness, battery life and stability. It can decide to keep the current
-setup, ask for one missing measurement, pause for safety or suggest one
-reversible Windows setting to test. **You make any settings changes yourself.**
+Use Codex to review responsiveness, battery life and stability. The team
+remembers previous results. **Only you change Windows settings.**
+
+**Stop before any command, including a history lookup, if a drive disappears,
+files are at risk or crashes recur.** Protect your data first. Reject
+destructive changes or requests to weaken security. Seek human help immediately.
+
+- **Requirements** &mdash; Use local Codex, a standard account and Windows
+  PowerShell 5.1 or later. Follow local and organizational script policy.
+- **Input** &mdash; Request a review or describe the symptom, task and power source.
+- **Output** &mdash; Expect a review ID, decision and next step, or a reason to stop.
+- **Cloud or blocked scripts** &mdash; Use the [manual checklist](START-HERE.txt).
+  Manual reviews cannot save local history automatically.
+
+[Resume a review](#continue-in-a-later-chat) &middot; [Report a trial](#report-one-final-outcome) &middot; [Recover from an error](#recover-after-a-problem)
 
 ## Start in the Windows app
 
-1. Clone this repository or extract the ZIP to a private, local folder on
-   your PC. Use the same folder for later reviews. Review the files before
-   trusting the project.
-2. In Codex press **Ctrl + O** and open the folder containing `AGENTS.md`.
-   Use **Windows native** with normal sandbox protections and **Ask for
-   approval**. Restart Codex after adding or updating project rules.
-3. Start a local chat in that folder and send this request.
+1. Clone the repository or extract the ZIP to a private, writable folder
+   on this PC. Avoid cloud sync, shared locations and linked folders.
+2. Inspect the files before trusting the project.
+3. Open the folder containing `AGENTS.md` in Codex with **Ctrl + O**.
+4. Select **Windows native** with the normal sandbox and **Ask for approval**.
+5. Restart Codex after adding or updating project rules.
+6. Send this request in a local chat in that project.
 
-> Run the Windows team. Reuse previous work, decide the safest next step, and
-> save the result. Balance responsiveness, battery life and stability.
+> Run the Windows team. Reuse previous work. Balance responsiveness,
+> battery life and stability. Save the safest next step. Leave Windows
+> settings unchanged.
 
-For a specific issue, add what you were doing and whether the computer was
-plugged in. If files are at risk or a drive disappears, protect your data
-first and avoid further testing.
+## Follow the decision
+
+| Decision | Your next step |
+| --- | --- |
+| Keep | Leave the current settings in place. |
+| Measure | Provide only the requested observation. Power mode and the power plan are separate settings. |
+| Pause | Stop testing until you resolve the safety concern. |
+| Optional trial | Test one setting or report Skipped. |
+| Escalated | Seek human help with a summary and the existing IDs. |
+
+### Test one setting
+
+1. Check the saved plan for the change, metric, comparison method, success rule, stop conditions and undo step.
+2. Record the original setting.
+3. Take a baseline reading. Use two readings per setting for verification.
+4. Change only the planned setting yourself.
+5. Repeat the task under matching conditions on the same power source.
+6. Restore the original for unclear gains or any downside. Stop at any safety risk.
+
+| Trial | Measurement |
+| --- | --- |
+| One optional startup app | Time routine sign-ins in seconds until the same app becomes usable. Avoid extra restarts. |
+| Balanced mode on battery or 60 Hz on the internal display | Compare matching unplugged runs of 30 to 60 minutes. Use battery percentage points lost per hour or preselect watts with verified energy readings. Report task time separately. |
+
+### Report one final outcome
+
+Send the review ID, effects and any readings in the same project. Use the
+[report template](START-HERE.txt). Include both pairs together if you
+repeated the comparison. Choose the first description that fits.
+
+| Situation | Outcome |
+| --- | --- |
+| You made no change. | Skipped |
+| You changed several settings together, abandoned the comparison or cannot tell what caused the result. | Inconclusive |
+| The change made something worse, even if you undid it. | Worse |
+| You saw no benefit. | NoBenefit |
+| You saw a benefit without a downside. | Improved |
+| You restored the setting without reporting an effect. | Reverted |
+
+For verification, confirm one change under matching conditions with no
+downsides. Both trial readings must fall below both baselines. A single gain
+stays provisional. Skipped, Reverted and Inconclusive stay neutral.
 
 ## Continue in a later chat
 
-| What you want | What to say |
+Update the same project folder to preserve history. A new folder starts fresh.
+
+| Goal | Message to Codex |
 | --- | --- |
-| Check for dead ends | Show the known bad and verified good results for this issue. |
+| Check previous outcomes | Which tests should we avoid repeating, and which gains did we verify? |
 | View past decisions | Show my Windows team history without scanning. |
 | Resume a review | Continue the last review. Skip completed work. |
-| Report a trial | I tried the suggested setting. It made scrolling worse, so I restored the old value. Record that outcome. |
-| Measure a new problem | I have a new slowdown on battery. Take a fresh baseline. |
+| Report a downside | Record Worse for review [ID]. Scrolling got worse, so I restored the original setting. |
+| Check a new symptom or a change the team cannot detect | I have a new slowdown on battery. Take a fresh baseline. |
 
-The [coordinator](AGENTS.md) runs the [local review](Review-Windows.ps1).
-It checks Windows build, boot time, power source, plan, reported refresh rate,
-storage health and selected seven-day event counts. If the context, focus,
-workload and reported power mode still match, it can reuse a review for up to
-**60 minutes**. A cache hit skips the longer sampling and any completed agent
-analysis. History lookup alone runs no Windows diagnostics. A new symptom or
-a change the checks cannot see calls for a fresh review.
+### Know when to stop
 
-For a pending review [performance](.codex/agents/performance.toml) and
-[power and display](.codex/agents/power_display.toml) analyze the same
+- Close the open trial before starting another. Each trial type gets one
+  proposal per journal. Startup covers all apps because the journal omits names.
+- Seek human help at **five attempts per focus**. Escalation creates no new
+  ID. You can still close the fifth trial. Refreshing or opening a new chat
+  cannot reset the limit.
+
+Each deliberate measurement request or trial plan counts once. The team
+blocks duplicate requests for the same finding and focus. Scans, automatic
+safety decisions, history lookups and outcome reports use no attempts.
+
+## Understand a review
+
+The [coordinator](AGENTS.md) uses the [local runner](Review-Windows.ps1)
+to collect evidence and enforce checks. Agent analysis requires a Codex chat.
+
+**History** checks prior failures first. A lookup skips Windows diagnostics
+but can finish interrupted writes, import old trials or rebuild summaries.
+
+**Review** checks the Windows build, boot time, power source, power plan,
+reported refresh rate, disk health and selected seven-day event counts.
+The runner pauses automatically for storage warnings and selected hardware
+or crash events. Incomplete health data triggers an evidence request.
+Counts alone cannot diagnose faults.
+
+**Reuse** skips sampling and completed analysis for reviews under **60
+minutes** old when context, safety, focus, workload and reported Power mode
+match and boot time is available.
+
+**Pending** reviews still need analysis, even after reuse. The
+[performance](.codex/agents/performance.toml) and
+[power and display](.codex/agents/power_display.toml) agents assess the same
 evidence. [Reliability](.codex/agents/reliability.toml) can veto a trial.
-The coordinator saves the decision before presenting it. The standalone
-runner collects evidence and enforces safety checks. Agent reasoning requires
-a Codex chat.
+The coordinator can decide only the latest review while pending and under
+60 minutes old. It saves the decision before presenting it.
 
-## How the team remembers previous work
+## Protect your local history
 
-The runner keeps four local files under `.windows-team/` in your project.
-Git ignores this folder. The data is plain text, so keep the checkout private,
-outside cloud sync and specific to one PC. Use the same folder across chats.
+Keep `.windows-team/` private. Git ignores its plain-text files. Never
+upload, edit or commit them. Keep a private backup if you need the history.
+The summary returned to Codex becomes part of the conversation. The
+[collector](Check-Windows.ps1) omits full logs, usernames and serials.
 
-| File | What it contains |
+| File | Contents |
 | --- | --- |
-| `attempts.jsonl` | An append-only record of deliberate evidence requests, trial plans and outcomes, linked by review ID. |
-| `known-bad.md` | Trials reported as worse or ineffective. The team checks these first. |
-| `known-good.md` | Improvements that met their predeclared test and had no reported regression. |
-| `reviews.json` | The last 30 ordinary reviews, all three possible trial records and an exact copy of the attempt lines for recovery. |
+| `known-bad.md` | Trials reported as Worse or NoBenefit. |
+| `known-good.md` | Improvements that passed the test defined before the trial. |
+| `attempts.jsonl` | Measurement requests, trial plans and outcomes linked by review ID. The runner only appends entries. |
+| `reviews.json` | The last 30 ordinary reviews, up to three trial records and an exact copy of the attempt lines for recovery. |
 
-The two Markdown files are generated summaries. The team reads the same
-validated results through `-History`. Editing a summary cannot alter the
-evidence or authorize a new change. Edits are replaced on the next sync.
-The runner also uses a lock file and temporary files during saves.
+The runner uses a lock and temporary files to save the journal before
+appending new lines. Anyone with local write access could edit both copies.
+The team reads validated evidence through `-History`. It rebuilds both Markdown
+summaries from that evidence. Edits to a summary cannot authorize a change.
+On first use, the runner imports older trials without inventing a verification
+plan for past improvements.
 
-### One change per attempt
+### Recover after a problem
 
-The team saves a plan with one change, a metric, a comparison method, a
-success rule and an undo step before asking you to try anything. For
-startup, measure seconds until the same app is usable. For power or display,
-use battery percentage points per hour or select watts in advance. One
-setting at a time keeps the cause of any improvement clear.
+- Wait for any other review to finish if the history is locked.
+- Check history after an interrupted save before retrying. The runner can
+  append missing complete lines.
+- Stop at a partial line, conflicting log or damaged journal. Preserve the folder.
+- Restore both scripts from one trusted release if the integrity check fails.
+- Follow the [policy check and manual checklist](START-HERE.txt) if blocked.
 
-For a verified improvement, collect two baseline readings and two trial
-readings in comparable conditions. Both trial readings must be lower than
-both baselines. Confirm that only one setting changed and nothing else got
-worse. A single improvement stays provisional. Skipping a trial, reversing
-it or reporting inconclusive evidence creates no positive or negative lesson.
-If several settings changed together, report the result as inconclusive.
+## Keep Windows protections in place
 
-### When the team stops
+- Reject Registry Editor, registry writes, downloaded code, elevation and
+  execution-policy changes. The collector reads three version fields from
+  one fixed registry key. The team installs nothing and runs no background tasks.
+- Use only fixed operations and typed values. The runner rejects linked journal
+  paths, checks the collector's hash before use and stops on invalid history.
+- Keep the sandbox enabled. Experimental [Codex rules](.codex/rules/windows-safety.rules)
+  block matching command prefixes for requests outside the sandbox in trusted
+  projects. They cannot cover every alias, path or shell wrapper or control
+  programs outside Codex.
 
-- Only one trial can be open. Each of the three setting changes can be
-  proposed once per journal. The startup trial covers the entire category
-  because the tool does not store app names.
-- Five deliberate attempts per focus trigger human review. Each new trial
-  plan or explicit request for a measurement counts once. A repeated request
-  for the same finding in the same focus is blocked. Scans, automatic safety
-  holds, history reads and outcome reports cost no attempts. Refreshing or
-  starting another chat cannot reset this limit.
-- Destructive changes are outside the team's scope. The team stops and asks
-  for human review immediately if a proposed action risks data or security.
+## Test the project as a developer
 
-### Updates and recovery
-
-On first use, including a history lookup, the runner saves existing trials
-as legacy evidence. It never invents a verification plan for an old
-improvement. A local lock serializes writes.
-The runner commits the journal first and then appends the exact new lines.
-After an interruption, ask for history to finish a missing append. A partial
-line or conflicting log stops the review. Preserve the folder for inspection
-instead of deleting or manually repairing the evidence.
-
-Append-only describes how the runner writes. Anyone with local write access
-could still edit both files. Keep private backups if the history matters.
-Do not upload this folder. The summary returned to Codex becomes part of
-the conversation. The collector omits full logs, usernames and serials.
-
-## Safety boundaries
-
-- No administrator session, Registry Editor, registry writes, downloaded
-  code, execution-policy changes or automatic Windows changes. The
-  [collector](Check-Windows.ps1) reads three Windows version fields from
-  one fixed registry key. Nothing installs or runs in the background.
-- The runner accepts fixed operations and typed values. It verifies the
-  collector's file hash before use, rejects linked journal paths, serializes
-  writes and stops on invalid history. The hash detects mismatched scripts.
-  Obtain both files from a trusted copy of the project.
-- Storage warnings and selected hardware or crash events pause testing.
-  Missing health information triggers an evidence request. Counts alone
-  cannot diagnose a fault. The Windows power plan and Power mode are separate.
-- [Codex rules](.codex/rules/windows-safety.rules) block matching command
-  prefixes for out-of-sandbox requests in trusted projects. These experimental
-  rules cannot cover every alias, path or shell wrapper, or control programs
-  you run outside Codex. Keep the Windows sandbox and normal permissions.
-- For blocked scripts, an inaccessible journal, or a cloud session, follow
-  the [policy check and manual checklist](START-HERE.txt). Leave security
-  settings in place.
-
-## Tests
-
-Run the following in a normal PowerShell session on a development machine
-where script execution is already permitted. Tests use simulated data and a
-temporary project copy. They do not inspect the live Windows installation.
+Run this command from the project root in a standard PowerShell session on
+a development machine where policy permits it. Tests use simulated data in
+a temporary project copy and skip live Windows checks.
 
 ```powershell
 powershell.exe -NoProfile -NonInteractive -File .\tests\Review.Tests.ps1
