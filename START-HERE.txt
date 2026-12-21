@@ -18,6 +18,20 @@ without scanning." To refresh, say "My symptoms changed. Take a fresh
 baseline." History persists across chats in this folder. A new ZIP folder
 has separate history. Update the existing checkout to keep previous work.
 
+Optional PowerShell policy check
+--------------------------------
+In a normal Windows PowerShell window you can inspect the effective policy
+and the individual scopes with these two read-only commands.
+
+   Get-ExecutionPolicy
+   Get-ExecutionPolicy -List
+
+If every scope is Undefined, Windows PowerShell on Windows clients defaults
+to Restricted. Depending on the browser and extraction tool, Windows may
+flag scripts from a downloaded ZIP as coming from the internet. Cloning
+with Git does not change the policy. If scripts are blocked, leave the
+policy in place and use the manual checklist below.
+
 What to expect
 --------------
 The team may take about ten seconds to collect a new baseline. A repeat
@@ -36,6 +50,11 @@ bracketed fields in the following message.
 
    Record the outcome for review [ID]. My [metric] went from [before]
    to [after]. I [kept or reversed] the change. I noticed [side effects].
+
+Use seconds for startup time. For a power or display trial, use watts or
+percentage points of battery charge lost per hour. Mention task timing
+separately so the team can check for a slowdown. If you have no numbers,
+report only what you observed.
 
 The runner stores structured values and optional measurements in
 .windows-team/reviews.json. It does not store the full message. Keep that

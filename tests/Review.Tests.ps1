@@ -66,11 +66,21 @@ try {
     function Get-PhysicalDisk {
         if ($case -eq 'warning') { [pscustomobject]@{HealthStatus='Warning'}; return }
         if ($case -eq 'missing') {throw [System.UnauthorizedAccessException]::new('PRIVATE')}
-        [pscustomobject]@{HealthStatus='Healthy'; SerialNumber='PRIVATE'}
+        [pscustomobject]@{HealthStatus='Healthy'; BusType='NVMe'; SerialNumber='PRIVATE'}
+        if ($case -like 'usb-*') {
+            [pscustomobject]@{HealthStatus=$case.Split('-')[1]; BusType='USB'}
+        }
     }
     function Get-WinEvent {
         [CmdletBinding()]param($FilterHashtable)
-        if ($case -in 'empty','ac','warning') {Write-Error 'PRIVATE' -ErrorId 'NoMatchingEventsFound'; return}
+        if ($case -in 'empty','ac','warning' -or $case -like 'usb-*') {
+            Write-Error 'PRIVATE' -ErrorId 'NoMatchingEventsFound'
+            return
+        }
+        if ($case -eq 'surprise-removal') {
+            if ($FilterHashtable.Id -contains 157) { [pscustomobject]@{Id=157; ProviderName='disk'} }
+            return
+        }
         if ($case -eq 'denied') {throw [System.UnauthorizedAccessException]::new('PRIVATE')}
         if ($case -eq 'missing') {throw 'PRIVATE'}
         if ($case -eq 'powerloss') { [pscustomobject]@{Id=41; ProviderName='Microsoft-Windows-Kernel-Power'}; return }
@@ -113,12 +123,32 @@ try {
         }
         throw "Expected refusal for $name"
     }
+    function Assert-FailedSave($operation) {
+        # Inject an exception only in a disposable copy. The runner has no test switches.
+        $source = [IO.File]::ReadAllText($runner)
+        if (-not $source.Contains($operation)) { throw "Missing operation $operation" }
+        $faultRunner = Join-Path $testFolder 'Fault.Tests.ps1'
+        [IO.File]::WriteAllText($faultRunner, $source.Replace($operation, "throw 'Simulated save error'"))
+        $existing = if ([IO.File]::Exists($journal)) { [IO.File]::ReadAllText($journal) }
+        Assert-Blocked { & $faultRunner -Refresh } '^Simulated save error$' "save error at $operation"
+        $remaining = if ([IO.File]::Exists($journal)) { [IO.File]::ReadAllText($journal) }
+        $temps = [IO.Directory]::GetFiles($path,'*.tmp')
+        Assert-True ($existing -ceq $remaining -and $temps.Count -eq 1 -and
+            $temps[0] -eq $sentinel) "preserve journal and remove only our temp at $operation"
+    }
     $case = 'empty'
     $path = Join-Path $testFolder '.windows-team'
     $journal = Join-Path $path 'reviews.json'
     $history = & $runner -History | ConvertFrom-Json
     Assert-True ($history.Records.Count -eq 0 -and -not (Test-Path $journal)) 'empty history needs no scan'
+    [void][IO.Directory]::CreateDirectory($path)
+    $sentinel = Join-Path $path 'unrelated.tmp'
+    [IO.File]::WriteAllText($sentinel,'Keep')
+    Assert-FailedSave '[IO.File]::Move($temp,$journal)'
     $first = & $runner | ConvertFrom-Json
+    Assert-FailedSave '$stream.Write($bytes,0,$bytes.Length)'
+    Assert-FailedSave '$stream.Flush($true)'
+    Assert-FailedSave '[IO.File]::Replace($temp,$journal,[NullString]::Value)'
     $n = $samples
     $again = & $runner | ConvertFrom-Json
     Assert-True ($first.Status -eq 'New' -and $first.Review.Decision -eq 'Pending' -and
@@ -126,6 +156,15 @@ try {
     $a = & $runner -Id $first.Review.Id -Decision Keep -Finding NoIssue -Verdict Proceed | ConvertFrom-Json
     $again = & $runner | ConvertFrom-Json
     Assert-True ($again.Status -eq 'Reused' -and $again.Review.Decision -eq 'Keep') 'decision persists'
+    $busy = [IO.File]::Open($journal,'Open','ReadWrite','None')
+    try { Assert-Blocked { & $runner -History } 'Cannot validate local history \(Read error\)' 'read failures have a separate category' }
+    finally { $busy.Dispose() }
+    $saved = [IO.File]::ReadAllText($journal)
+    $conflict = $saved | ConvertFrom-Json
+    $conflict.Records[0].Context.DiskHealth = 'Warning'
+    [IO.File]::WriteAllText($journal,($conflict | ConvertTo-Json -Depth 12))
+    Assert-Blocked { & $runner -History } 'Invalid safety data' 'reject stored Keep contradicting disk warning'
+    [IO.File]::WriteAllText($journal,$saved)
     $other = & $runner -Focus Display | ConvertFrom-Json
     $prior = & $runner | ConvertFrom-Json
     Assert-True ($prior.Review.Id -eq $first.Review.Id -and $prior.Status -eq 'Reused') 'reuse across topics'
@@ -154,9 +193,17 @@ try {
     $n=$samples
     $a = & $runner -Focus Battery -PowerMode Performance | ConvertFrom-Json
     Assert-True ($a.Review.Decision -eq 'Pause' -and $a.Review.Finding -eq 'Storage' -and $n -eq $samples) 'storage warning blocks testing'
+    foreach ($case in 'usb-Warning','usb-Unhealthy','surprise-removal') {
+        $a = & $runner | ConvertFrom-Json
+        Assert-True ($a.Review.Decision -eq 'Pause' -and $a.Review.Finding -eq 'Storage' -and
+            $n -eq $samples) "stop before sampling on $case"
+    }
     $case = 'normal'
     $a = & $runner | ConvertFrom-Json
     Assert-True ($a.Review.Decision -eq 'Pause' -and $n -eq $samples) 'event risk overrides healthy status'
+    $case = 'usb-Unknown'
+    $a = & $runner | ConvertFrom-Json
+    Assert-True ($a.Review.Decision -eq 'Measure') 'unknown USB health still needs evidence'
     $case = 'denied'
     $a = & $runner | ConvertFrom-Json
     Assert-True ($a.Review.Verdict -eq 'NeedEvidence' -and $a.Review.Decision -eq 'Measure') 'denied is not clean'
@@ -174,6 +221,7 @@ try {
     $a = & $runner -Refresh -Focus Startup | ConvertFrom-Json
     Assert-Blocked { & $runner -Id $a.Review.Id -Decision StartupApp -Finding StartupImpact -Verdict Proceed } 'already proposed' 'no overlapping trials'
     Assert-Blocked { & $runner -Id $id1 -Outcome Improved -Metric Watts -Before 15 } 'together' 'partial metric rejected'
+    Assert-Blocked { & $runner -Id $id1 -Outcome Improved -Metric Seconds -Before 15 -After 12 } 'Watts or PercentPointsPerHour' 'task time is not battery drain'
     $a = & $runner -Id $id1 -Outcome NoBenefit -Metric Watts -Before 8.1 -After 8.2 | ConvertFrom-Json
     Assert-True ($a.Review.Measurement.After -eq 8.2 -and $a.Review.Outcome -eq 'NoBenefit') 'trial result recorded'
     Assert-Blocked { & $runner -Id $id1 -Outcome Improved } 'Existing results' 'no overwrite of outcome'
@@ -202,17 +250,29 @@ try {
     Assert-True ($a.Review.Decision -eq 'Measure' -and $a.Review.Outcome -eq 'None') 'insufficient evidence veto'
     $a = & $runner -Focus Display -Refresh | ConvertFrom-Json
     $a = & $runner -Id $a.Review.Id -Decision Display60Hz -Finding RefreshRate -Verdict Proceed | ConvertFrom-Json
+    Assert-Blocked { & $runner -Id $a.Review.Id -Outcome Improved -Metric Seconds -Before 8 -After 7 } 'Watts or PercentPointsPerHour' 'display trial rejects incorrect units'
+    $openTrial = [IO.File]::ReadAllText($journal)
+    $rate = & $runner -Id $a.Review.Id -Outcome Improved -Metric PercentPointsPerHour -Before 15 -After 12 | ConvertFrom-Json
+    Assert-True ($rate.Review.Measurement.After -eq 12) 'display trial records drain rate'
+    [IO.File]::WriteAllText($journal,$openTrial)
     $a = & $runner -Id $a.Review.Id -Outcome Skipped | ConvertFrom-Json
     Assert-True ($a.Review.Outcome -eq 'Skipped') 'display trial can be declined'
     $a = & $runner -Focus Startup -Refresh | ConvertFrom-Json
     $a = & $runner -Id $a.Review.Id -Decision StartupApp -Finding StartupImpact -Verdict Proceed | ConvertFrom-Json
+    Assert-Blocked { & $runner -Id $a.Review.Id -Outcome Improved -Metric Watts -Before 8 -After 6 } 'Seconds' 'startup trial rejects watts'
+    Assert-Blocked { & $runner -Id $a.Review.Id -Outcome Improved -Metric PercentPointsPerHour -Before 9 -After 8 } 'Seconds' 'startup trial rejects battery drain'
     $a = & $runner -Id $a.Review.Id -Outcome Improved -Metric Seconds -Before 30 -After 20 | ConvertFrom-Json
     Assert-True ($a.PriorTrials.Count -eq 3) 'all trial records retained'
+    $legacy = [IO.File]::ReadAllText($journal) | ConvertFrom-Json
+    $legacy.Records[0].Measurement.Metric = 'Watts'
+    [IO.File]::WriteAllText($journal,($legacy | ConvertTo-Json -Depth 12))
+    $prior = & $runner -History -Id $a.Review.Id | ConvertFrom-Json
+    Assert-True ($prior.Review.Measurement.Metric -eq 'Watts') 'read legacy metric without rewriting history'
     [IO.File]::AppendAllText($File,"# edited")
     Assert-Blocked { & $runner } 'differs' 'modified collector rejected'
-    [IO.File]::WriteAllText($journal,'{not valid')
-    Assert-Blocked { & $runner -History } 'Cannot validate' 'corrupt history rejected'
-    Assert-True ([IO.File]::ReadAllText($journal) -eq '{not valid') 'corrupt history preserved'
+    [IO.File]::WriteAllText($journal,'{PRIVATE: [broken')
+    Assert-Blocked { & $runner -History } '^Cannot validate local history \(Parse error\)\. The original file was left intact\. Review it privately before continuing\.$' 'parse error hides JSON contents'
+    Assert-True ([IO.File]::ReadAllText($journal) -eq '{PRIVATE: [broken') 'corrupt history preserved'
 } finally {
     $env:OS=$oldOS
     $env:SystemDrive=$oldDrive

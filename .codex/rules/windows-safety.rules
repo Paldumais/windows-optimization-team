@@ -12,22 +12,39 @@ prefix_rule(
     justification = "Stay in the sandbox. Keep Windows settings, protections and script policy unchanged.",
     match = ["Set-ExecutionPolicy Unrestricted", "Set-ItemProperty HKCU", "Start-Process regedit"],
 )
+
+windows_shells = ["powershell", "powershell.exe", "PowerShell.exe", "pwsh", "pwsh.exe"]
+restricted_flags = [
+    "-ExecutionPolicy", "-executionpolicy", "-ep",
+    "-EncodedCommand", "-encodedcommand", "-enc", "-e", "-ec",
+    "-EncodedArguments", "-encodedarguments",
+]
+
 prefix_rule(
-    pattern = [["powershell", "powershell.exe", "PowerShell.exe", "pwsh", "pwsh.exe"], ["-ExecutionPolicy", "-executionpolicy", "-ep", "-EncodedCommand", "-encodedcommand", "-enc", "-EncodedArguments", "-File", "-Command", "-command", "-c"]],
+    pattern = [windows_shells, restricted_flags + ["-File", "-Command", "-command", "-c"]],
     decision = "forbidden",
     justification = "Avoid inline code, unsafe overrides and arbitrary script launches. Use the documented in-sandbox review command.",
-    match = ["pwsh -enc example", "powershell.exe -ExecutionPolicy Bypass"],
+    match = ["pwsh -enc example", "pwsh -e example", "powershell.exe -ExecutionPolicy Bypass"],
     not_match = ["powershell.exe -NoProfile -NonInteractive -File ./Review-Windows.ps1"],
 )
 prefix_rule(
-    pattern = [["powershell", "powershell.exe", "PowerShell.exe", "pwsh", "pwsh.exe"], "-NoProfile", ["-ExecutionPolicy", "-executionpolicy", "-ep", "-EncodedCommand", "-encodedcommand", "-enc"]],
+    pattern = [windows_shells, "-NoProfile", restricted_flags],
     decision = "forbidden",
     justification = "Do not override PowerShell policy. Use the manual Windows checks when scripts are blocked.",
-    match = ["powershell.exe -NoProfile -ExecutionPolicy Bypass"],
+    match = [
+        "powershell.exe -NoProfile -ExecutionPolicy Bypass",
+        "powershell.exe -NoProfile -ec example",
+        "pwsh -NoProfile -e example",
+        "powershell.exe -NoProfile -EncodedArguments example",
+    ],
+    not_match = [
+        "powershell.exe -NoProfile -Command Get-ExecutionPolicy -List",
+        "powershell.exe -NoProfile -NonInteractive -File ./Review-Windows.ps1",
+    ],
 )
 prefix_rule(
-    pattern = [["powershell", "powershell.exe", "PowerShell.exe", "pwsh", "pwsh.exe"], "-NoProfile", "-NonInteractive", ["-ExecutionPolicy", "-executionpolicy", "-ep", "-EncodedCommand", "-encodedcommand", "-enc", "-Command", "-command", "-c"]],
+    pattern = [windows_shells, "-NoProfile", "-NonInteractive", restricted_flags + ["-Command", "-command", "-c"]],
     decision = "forbidden",
     justification = "Only the fixed review script is needed for a local review.",
-    match = ["pwsh -NoProfile -NonInteractive -enc example"],
+    match = ["pwsh -NoProfile -NonInteractive -enc example", "pwsh -NoProfile -NonInteractive -ec example"],
 )

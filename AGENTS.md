@@ -105,10 +105,12 @@ previously proposed. Save the decision before presenting it by appending
 
 Match the user's actual report to the open trial in history. Save via
 `-Id <id> -Outcome <result>` with Improved, NoBenefit, Worse, Skipped or
-Reverted. Optionally include all three of `-Metric <unit> -Before <number>
--After <number>` with Seconds, PercentPointsPerHour or Watts. Normalize units
-and use plain nonnegative decimals. Omit metrics for Skipped. Never fabricate
-a result. If inconclusive, keep the trial open and request just the missing
+Reverted. Optionally include `-Metric <unit> -Before <number> -After <number>`
+as a group. Use Seconds for StartupApp. For BalancedOnBattery and Display60Hz
+use Watts or PercentPointsPerHour for energy use. Discuss task timing separately
+as a responsiveness check. If the primary metric is missing, omit all three
+arguments. Use plain nonnegative decimals. Omit metrics for Skipped. Never
+fabricate a result. If inconclusive, keep the trial open and request just the missing
 measurement. Explain the difference and any side effects. Recommend restoring
 the original if there is a regression or no clear gain. Call a benefit verified
 only after comparable repeat measurements and no unacceptable tradeoffs.

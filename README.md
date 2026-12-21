@@ -61,6 +61,12 @@ A closed or skipped trial type stays recorded and will not be proposed again
 in that journal, even after a fresh scan. A startup trial covers the whole
 category because the journal does not store app names.
 
+The journal records one optional comparison per trial. Use seconds for startup
+time and watts or battery percentage points per hour for power and display
+trials. Describe any slowdown separately in chat. If a unit is rejected, the
+trial stays open so you can correct it without another scan. Existing records
+remain readable.
+
 **Keep the folder private and specific to this PC.** The journal is plain
 text and ignored by Git. Use a local folder outside cloud sync, never upload
 the journal, and update the existing checkout to preserve history. A new
@@ -84,7 +90,8 @@ folder starts with no history.
   rules cannot cover every alias, path or shell wrapper, or control programs
   you run outside Codex. Keep the Windows sandbox and normal permissions.
 - For blocked scripts, an inaccessible journal, or a cloud session, follow
-  the [manual checklist](START-HERE.txt). Leave security settings in place.
+  the [policy check and manual checklist](START-HERE.txt). Leave security
+  settings in place.
 
 ## Tests
 
